@@ -156,6 +156,7 @@ message Filing {
   string replaced_by = 8;
   string pay_date = 9;
   string page_url = 10;
+  string newest_standing = 11;
 }
 
 enum FilingKind {

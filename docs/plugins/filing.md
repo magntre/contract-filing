@@ -24,7 +24,7 @@ caller never assumes that a person is there.
 A grant holds for a whole tenant. A caller granted `filing.read` can read every filing of the tenant, the totals of
 pay included, and ask for the state of any person. A caller granted `filing.pay` can rename, file and cancel for every
 person and filing of the tenant, whichever plugin made them, and is answered each such filing, its totals included,
-when it cancels or repeats one. By registering a person again it is also answered the state and the ending of their
+when it cancels or repeats one. A caller that corrects filings is granted both. By registering a person again it is also answered the state and the ending of their
 tax number.
 
 ## Tax numbers
@@ -153,6 +153,7 @@ Answers the `Filing` of `external_id` as it is now.
 | `pay_date` | as prepared; empty for a person filing |
 | `state` | see [States](#states) |
 | `replaced_by` | the key of the latest filing prepared with `replaces` naming this one and not cancelled; empty if none |
+| `newest_standing` | the key of the last prepared filing of its [series](#correcting) that stands, its own if it is that one; empty if none stands |
 | `count` | the people or lines in it; 0 for a nil return |
 | `pay_totals` | the sum of each amount of the lines; absent for a person filing and a nil return |
 | `sent_at` | when it was marked sent, a time; empty until then |
@@ -204,16 +205,18 @@ To correct a filing, prepare a new one under a new key, with `replaces` naming t
 should stand of it: all its lines or people, not only the changed ones. A pay date filed in several filings is
 corrected one filing at a time.
 
-A filing *stands* while it is `READY`, `DOWNLOADED` or `SENT`. `replaces` names a filing of the same kind, and for
-pay of the same `pay_date`, that is `READY`, `SENT` or `SUPERSEDED`, and that no standing filing replaces, directly or
-through others. So the next correction names the newest one that stands. These are refused:
+A filing *stands* while it is `READY`, `DOWNLOADED` or `SENT`. A filing prepared without `replaces`, and every filing
+that replaces it, directly or through others, are one *series*. `replaces` names a filing of the same kind, and for pay
+of the same `pay_date`, that is `READY`, `SENT` or `SUPERSEDED`, and after which no filing of its series that still
+stands was prepared. So the next correction names the last prepared one that stands, and the filings of a series that stand
+are always on one chain of `replaces`. These are refused, with the reason of the first row that fits:
 
 | `replaces` names | Reason |
 |---|---|
-| a `CANCELLED` filing | `FILING_CLOSED` |
-| a `SUPERSEDED` filing that a standing filing replaces | `FILING_CLOSED` |
-| a `SENT` filing that a standing filing replaces | `CANNOT_REPLACE` |
 | a filing of another kind or `pay_date` | `CANNOT_REPLACE` |
+| a `CANCELLED` filing | `FILING_CLOSED` |
+| a `SUPERSEDED` filing with a later standing one in its series | `FILING_CLOSED` |
+| a `SENT` filing with a later standing one in its series | `CANNOT_REPLACE` |
 | a `DOWNLOADED` filing | [`MAY_BE_SENT`](#downloaded-and-not-marked) |
 
 A `READY` filing that is replaced becomes `SUPERSEDED`; a `SENT` one stays `SENT`. If anything in the chain of
@@ -255,8 +258,8 @@ holds a number, a name or any other value of the request.**
 | `INVALID_ARGUMENT` | `AMOUNT_OVERFLOW` | the sum of one amount over the lines is past a signed 64-bit integer; no `magntre-line` | splits the filing |
 | `ALREADY_EXISTS` | `KEY_USED` | the key has a filing with other content | fixes its records. To correct, uses a new key and `replaces` |
 | `NOT_FOUND` | `UNKNOWN_FILING` | the tenant has no filing with `external_id` or `replaces`, also when another tenant has one | fixes the request |
-| `FAILED_PRECONDITION` | `FILING_CLOSED` | see [Correcting](#correcting) | follows `replaced_by` to what stands. A cancelled filing has none: it replaces what that one replaced, or nothing |
-| `FAILED_PRECONDITION` | `CANNOT_REPLACE` | see [Correcting](#correcting) | replaces what `replaced_by` leads to, or a filing of the same kind and `pay_date` |
+| `FAILED_PRECONDITION` | `FILING_CLOSED` | see [Correcting](#correcting) | asks `GetFiling`, which needs `filing.read`, for the refused `replaces` and replaces its `newest_standing`. Where that is empty, the filing was cancelled: replaces what it replaced, or if it replaced nothing, prepares without `replaces` |
+| `FAILED_PRECONDITION` | `CANNOT_REPLACE` | see [Correcting](#correcting) | for another kind or `pay_date`, names a filing of the same; otherwise replaces the `newest_standing` of the refused `replaces`, asked as for `FILING_CLOSED` |
 | `FAILED_PRECONDITION` | `MAY_BE_SENT` | `CancelFiling` or `replaces` of a downloaded filing | sends the user to its `page_url` |
 | `FAILED_PRECONDITION` | `ALREADY_SENT` | `CancelFiling` of a sent filing | corrects it instead |
 | `FAILED_PRECONDITION` | `EMPLOYER_NOT_SET_UP` | a Prepare, before the employer's own details are entered on the plugin's pages | asks the user to enter them there |
@@ -286,7 +289,7 @@ A request that breaks several rules is answered for the first of these:
 6. `CURRENCY_MISMATCH`;
 7. `CASE_NOT_SUPPORTED`, `NUMBER_MISSING` and `PERSON_NOT_FILED`, together.
 
-Calls that concern the same filing, the one named by `replaces` included, happen one after another; one that waits too
+Calls that concern the same filing or the same series, that of `replaces` included, happen one after another; one that waits too
 long answers `ABORTED`. Every method here is safe to send again after `ABORTED`, `UNAVAILABLE`, `INTERNAL`, a deadline
 or no answer at all. A caller waits longer before each new try.
 

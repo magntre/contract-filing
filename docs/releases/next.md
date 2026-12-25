@@ -2,7 +2,7 @@
 
 ## What a caller has to do
 
-Nothing: this is the first release.
+Nothing beyond the breaking changes below: this is the first release.
 
 ## What an implementation has to do
 
@@ -10,7 +10,8 @@ Nothing: this is the first release.
 
 ## Breaking changes
 
-None.
+- Against what `main` first had: `replaces` naming a filing with a later standing one in its series is refused, also
+  where it was accepted. A caller names the `newest_standing` of that filing.
 
 ## Added
 
